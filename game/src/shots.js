@@ -1,9 +1,9 @@
-// The screenshot scenes behind ?shot=start|play|end. Each one sets the real
-// match up and plays it forward with scripted input, so the frame is what
-// the game really looks like and the same seed always gives the same frame:
-// the bracket title over a kickoff pose, a rainy late attack at 2-2 in the
-// 78th minute with the full stats HUD, and full time decided on penalties
-// with the trophy and the shootout card.
+// Staged frames for ?shot=start|play|end. Every scene builds a genuine
+// match state, then drives it with scripted inputs, so screenshots show
+// honest gameplay and repeat exactly under the same seed: the bracket
+// title poised for kickoff, a late rainy surge locked at two apiece
+// with the full HUD lit, and a final settled from the spot beneath
+// the trophy and its shootout card.
 import { PITCH, STEP, TEAM } from './config.js';
 import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 
@@ -27,7 +27,8 @@ function stagePlay(world) {
   state.stats.shots = [7, 6];
   state.stats.onTarget = [4, 3];
   state.stats.poss = [52, 48];
-  state.stats.momentum = 0.55;
+  state.stats.momentum = 0.58;
+  state.commentary = 'Milo drives at the penguin line — the final is on a knife edge!';
   const fw = world.playerOf(TEAM.MAR, 4);
   place(fw, PITCH.right - 300, PITCH.cy - 30, 0);
   place(world.playerOf(TEAM.MAR, 3), PITCH.cx + 70, PITCH.cy + 96, 0);
@@ -75,7 +76,7 @@ function stageEnd(world) {
   return { screen: SCREEN_OVER, time: 2.5 };
 }
 
-/** Set `world` to the named scene and return the screen and clock to draw. */
+/** Pose `world` for the requested still and hand back its screen and clock. */
 export function stageShot(name, world) {
   if (name === 'play') return stagePlay(world);
   if (name === 'end') return stageEnd(world);

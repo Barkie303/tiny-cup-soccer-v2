@@ -1,10 +1,10 @@
-// The match rules and state, with no drawing and no browser in it: two
-// teams of five, a ball that can be dribbled, passed, threaded through,
-// shot, tackled away and saved, goals, set pieces and a 90-second clock
-// shown as 90 minutes. Rain slicks the ball, the HUD tracks possession,
-// shots and momentum, and a drawn final goes to a penalty shootout.
-// step() advances one fixed step and returns what happened as bit flags,
-// so the caller can play sounds without the world knowing about audio.
+// Pure simulation core for the Tiny Cup final: no canvas, no DOM, just
+// ten animals, one slippery ball and a ninety-second clock dressed up
+// as ninety minutes. Players dribble, pass, thread through balls,
+// shoot, tackle and dive; the wet surface stretches every skid, and
+// the scoreboard feed keeps possession, attempts and momentum honest.
+// A level score at the whistle hands the cup to a penalty shootout.
+// Each fixed step returns event bits so sound stays the caller's job.
 import { BALL_R, FORMATION, GOAL, KICK, MATCH_SECONDS, PITCH, PLAYER_R, ROSTER, SHOOTOUT, SPEED, STAMINA, TEAM, WEATHER } from './config.js';
 
 export const EVENT_GOAL = 1;
@@ -28,7 +28,7 @@ function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
 function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
 function len(x, y) { return Math.hypot(x, y); }
 
-/** Home spot of formation slot `slot` for `team` (PEN mirrors MAR). */
+/** Formation anchor for one slot; the penguins simply mirror the marmots. */
 function homeOf(team, slot) {
   const f = FORMATION[slot];
   const fx = team === TEAM.MAR ? f.fx : 1 - f.fx;
@@ -56,7 +56,7 @@ export function createWorld(random) {
     x: PITCH.cx, y: PITCH.cy, vx: 0, vy: 0, spin: 0,
     owner: null, lastTouch: TEAM.MAR, passTarget: null, trail: [],
   };
-  // Fixed puddles: the wet pitch the renderer paints and the ball skids on.
+  // Standing water is placed once per match so skids feel fair, not random.
   const puddles = [];
   for (let i = 0; i < WEATHER.puddles; i += 1) {
     puddles.push({
@@ -73,11 +73,19 @@ export function createWorld(random) {
     confetti: [], splashes: [], lastScorer: -1, scorerName: '', kickPower: 0, tackleTimer: 0,
     switchTimer: 0, pickupLock: null, pickupLockTimer: 0, sprintHeld: false,
     stats: { poss: [0.5, 0.5], shots: [0, 0], onTarget: [0, 0], momentum: 0 },
+    commentary: 'The floodlights hum over a soaked Tiny Cup final.',
+    commentaryTimer: 6,
     shootout: null,
   };
 
   function playerOf(team, slot) { return players[team * 5 + slot]; }
   function keeperOf(team) { return playerOf(team, 0); }
+
+  // One-line match ticker: the HUD shows it, the world only writes it.
+  function say(line) {
+    state.commentary = line;
+    state.commentaryTimer = 5.5;
+  }
 
   function placeFormation() {
     for (const p of players) {
@@ -115,6 +123,7 @@ export function createWorld(random) {
     state.scorerName = '';
     state.stats = { poss: [0.5, 0.5], shots: [0, 0], onTarget: [0, 0], momentum: 0 };
     state.shootout = null;
+    say('Marmots kick off under the lights — the cup is ninety seconds away.');
     kickoff(TEAM.MAR);
   }
 
@@ -173,7 +182,7 @@ export function createWorld(random) {
     return EVENT_PASS;
   }
 
-  /** Through pass: slide the ball into space ahead of the best runner. */
+  /** Threaded pass: roll the ball into the lane the quickest runner attacks. */
   function doThrough(p, input) {
     const aim = aimOf(p, input);
     const dir = p.team === TEAM.MAR ? 1 : -1;
@@ -230,17 +239,18 @@ export function createWorld(random) {
     if (len(p.vx, p.vy) > 24) p.face = Math.atan2(p.vy, p.vx);
   }
 
-  /** Keeper: hugs the line, tracks the ball, steps out to cut the angle. */
+  /** Keeper brain: shadow the ball across the mouth, then rush a close carrier. */
   function keeperMove(p, dt) {
-    const lineX = defendX(p.team) + (p.team === TEAM.MAR ? 16 : -16);
+    const lineX = defendX(p.team) + (p.team === TEAM.MAR ? 17 : -17);
     const ballDist = Math.abs(ball.x - defendX(p.team));
-    const track = clamp(1 - ballDist / 520, 0.25, 1);
+    // Tracking fades with distance so far shots still leave a corner open.
+    const track = clamp(1 - ballDist / 540, 0.24, 1);
     let ty = PITCH.cy + (ball.y - PITCH.cy) * track;
     ty = clamp(ty, MOUTH_TOP + 8, MOUTH_BOT - 8);
     let tx = lineX;
-    // Ball carrier close and central: come out a step to narrow the goal.
-    if (ball.owner && ball.owner.team !== p.team && ballDist < 260) {
-      tx = lineX + (p.team === TEAM.MAR ? 26 : -26);
+    // A carrier bearing down centrally gets met early, shrinking the target.
+    if (ball.owner && ball.owner.team !== p.team && ballDist < 255) {
+      tx = lineX + (p.team === TEAM.MAR ? 28 : -28);
       ty = clamp(ball.y, MOUTH_TOP + 10, MOUTH_BOT - 10);
     }
     const towardGoal = p.team === TEAM.MAR ? ball.vx < -160 : ball.vx > 160;
@@ -263,11 +273,12 @@ export function createWorld(random) {
     return best;
   }
 
-  /** Late-game surge: the trailing side presses harder after 70 minutes. */
+  /** Closing stretch: chasers hurry, leaders protect what they hold. */
   function lateFactor(team) {
-    if (state.clock < 70) return 1;
+    if (state.clock < 68) return 1;
     const diff = state.score[team] - state.score[1 - team];
-    return diff < 0 ? SPEED.lateBoost : diff > 0 ? 0.97 : 1.08;
+    // Level scores still quicken the chase, just without desperation.
+    return diff < 0 ? SPEED.lateBoost : diff > 0 ? 0.965 : 1.075;
   }
 
   function penCarrierAI(p, dt) {
@@ -325,8 +336,9 @@ export function createWorld(random) {
   }
 
   function spawnConfetti(x, y) {
-    const colours = ['#ffd94d', '#ff7a59', '#57d9a3', '#6cb8ff', '#f4f8ff', '#ff9fd0'];
-    for (let i = 0; i < 130; i += 1) {
+    // Cup-final paper in both kits' colours, plus gold for the trophy.
+    const colours = ['#ffd94d', '#ff8a5c', '#57d9a3', '#6cb8ff', '#f4f8ff', '#ffb3d9'];
+    for (let i = 0; i < 138; i += 1) {
       state.confetti.push({
         x: x + (random() - 0.5) * 180, y: y - random() * 70,
         vx: (random() - 0.5) * 280, vy: -60 - random() * 210,
@@ -349,7 +361,7 @@ export function createWorld(random) {
     }
   }
 
-  /** Rain splashes where boots and the ball disturb the wet pitch. */
+  /** Little rings bloom wherever quick feet break the surface water. */
   function updateSplashes(dt) {
     for (let i = state.splashes.length - 1; i >= 0; i -= 1) {
       const s = state.splashes[i];
@@ -357,9 +369,9 @@ export function createWorld(random) {
       s.r += 46 * dt;
       if (s.life <= 0) state.splashes.splice(i, 1);
     }
-    if (state.phase === 'play' && random() < 0.5) {
+    if (state.phase === 'play' && random() < 0.55) {
       const p = players[(random() * players.length) | 0];
-      if (len(p.vx, p.vy) > 90) {
+      if (len(p.vx, p.vy) > 84) {
         state.splashes.push({ x: p.x, y: p.y + 10, r: 3, life: 0.35 });
       }
     }
@@ -374,7 +386,8 @@ export function createWorld(random) {
         .sort((a, b) => dist(a, ball) - dist(b, ball))[0];
     state.scorerName = scorerPlayer ? scorerPlayer.name : TEAM.names[scorer];
     state.phase = 'goal';
-    state.phaseTimer = 2.6;
+    state.phaseTimer = 2.7;
+    say(`${state.scorerName} buries it — the soaked crowd goes wild!`);
     ball.vx *= 0.12;
     ball.vy *= 0.12;
     ball.owner = null;
@@ -429,7 +442,7 @@ export function createWorld(random) {
       }
       return events;
     }
-    // Wet pitch: less rolling resistance, livelier skids off the lines.
+    // Rain-slick grass steals less pace, so loose balls travel further.
     const speed = len(ball.vx, ball.vy);
     if (speed > 0) {
       const slowed = Math.max(0, speed - KICK.frictionWet * dt);
@@ -622,7 +635,7 @@ export function createWorld(random) {
     if (ball.trail.length > 14) ball.trail.shift();
   }
 
-  /** Shootout setup: takers queue at the spot, keepers guard the line. */
+  /** Level at the whistle: five kicks each decide who lifts the cup. */
   function startShootout() {
     state.phase = 'shootout';
     state.shootout = {
@@ -687,11 +700,13 @@ export function createWorld(random) {
     const guess = random() < SHOOTOUT.keeperGuess
       ? clamp(aimNorm + (random() - 0.5) * 0.5, -1, 1)
       : (random() * 2 - 1);
-    const corner = Math.abs(aimNorm) > 0.82;
-    const saved = Math.abs(guess - aimNorm) < (corner ? 0.22 : 0.34);
+    // Placed corners beat a correct guess more often than central kicks.
+    const corner = Math.abs(aimNorm) > 0.8;
+    const saved = Math.abs(guess - aimNorm) < (corner ? 0.21 : 0.33);
     const scored = !saved && Math.abs(aimNorm) <= 1.04;
     so.kicks[so.turn].push(scored);
     so.lastResult = scored ? 'GOAL!' : saved ? 'SAVED!' : 'WIDE!';
+    say(scored ? `${so.takerName} sends the keeper the wrong way!` : `${so.takerName} cannot beat the dive!`);
     keeper.dive = 1;
     keeper.y = clamp(PITCH.cy + guess * (GOAL.mouth / 2), MOUTH_TOP + 8, MOUTH_BOT - 8);
     ball.x = PITCH.right - 20;
@@ -737,19 +752,14 @@ export function createWorld(random) {
   }
 
   function updateStats(dt) {
-    if (ball.owner) {
-      const t = ball.owner.team;
-      const total = state.stats.poss[0] + state.stats.poss[1];
-      state.stats.poss[t] += dt;
-      const sum = state.stats.poss[0] + state.stats.poss[1];
-      void total;
-      void sum;
-    }
-    const drift = ball.owner ? (ball.owner.team === TEAM.MAR ? 0.12 : -0.12) : 0;
-    state.stats.momentum = clamp(state.stats.momentum * (1 - 0.25 * dt) + drift * dt, -1, 1);
+    // Possession accrues to whoever holds the ball; momentum leans with it.
+    if (ball.owner) state.stats.poss[ball.owner.team] += dt;
+    const drift = ball.owner ? (ball.owner.team === TEAM.MAR ? 0.13 : -0.13) : 0;
+    state.stats.momentum = clamp(state.stats.momentum * (1 - 0.24 * dt) + drift * dt, -1, 1);
+    if (state.commentaryTimer > 0) state.commentaryTimer -= dt;
   }
 
-  /** Possession as percentages for the HUD. */
+  /** Share of the ball as whole percents, ready for the scoreboard strip. */
   function possessionPct() {
     const a = state.stats.poss[0];
     const b = state.stats.poss[1];

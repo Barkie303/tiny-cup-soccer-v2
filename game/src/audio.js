@@ -1,7 +1,7 @@
-// Sound with no audio files: every effect is synthesised with WebAudio —
-// a referee's whistle, the thump of a kick on a wet night, the ding off
-// a post, a shootout sting, and a crowd cheer for a goal. The context
-// starts on the first user gesture, as browsers require.
+// No samples, no files: WebAudio builds every sound on the spot —
+// the referee's peep, a boot thumping a wet ball, metal singing off
+// the post, drums before spot kicks, and a roar when the net bulges.
+// Browsers insist on a gesture first, so the context wakes lazily.
 
 export function createAudio() {
   let ctx = null;
@@ -69,10 +69,11 @@ export function createAudio() {
 
     whistle(long) {
       if (!ensure()) return;
-      const blasts = long ? [0, 0.32, 0.64] : [0, 0.24];
+      // Full time gets three peeps; kickoff and restarts settle for two.
+      const blasts = long ? [0, 0.3, 0.62] : [0, 0.22];
       for (const at of blasts) {
-        tone(2350, 2250, long ? 0.26 : 0.16, 'square', 0.06, at);
-        noise(long ? 0.26 : 0.16, 0.05, 2600, at, false);
+        tone(2380, 2260, long ? 0.25 : 0.15, 'square', 0.06, at);
+        noise(long ? 0.25 : 0.15, 0.05, 2650, at, false);
       }
     },
 
@@ -102,17 +103,19 @@ export function createAudio() {
 
     goal() {
       if (!ensure()) return;
-      noise(1.6, 0.32, 1200, 0, true);
-      const notes = [523.25, 659.25, 783.99, 1046.5];
-      notes.forEach((f, i) => tone(f, f, 0.22, 'triangle', 0.14, 0.08 + i * 0.09));
+      noise(1.7, 0.32, 1250, 0, true);
+      // A little major-key climb rides over the crowd swell.
+      const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+      notes.forEach((f, i) => tone(f, f, 0.24, 'triangle', 0.13, 0.08 + i * 0.085));
     },
 
-    /** A low drum sting when the final goes to penalties. */
+    /** Two deep drum hits as the shootout takers walk to the spot. */
     shootout() {
       if (!ensure()) return;
-      tone(98, 65, 0.5, 'sine', 0.4, 0);
-      tone(147, 98, 0.5, 'sine', 0.3, 0.18);
-      noise(0.8, 0.14, 900, 0.1, true);
+      tone(96, 62, 0.52, 'sine', 0.4, 0);
+      tone(144, 96, 0.52, 'sine', 0.3, 0.2);
+      tone(72, 49, 0.6, 'sine', 0.22, 0.42);
+      noise(0.85, 0.14, 920, 0.12, true);
     },
   };
 }

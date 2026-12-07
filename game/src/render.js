@@ -1,10 +1,10 @@
-// Drawing only: the match state and the current screen in, pixels out.
-// The 1280x720 playfield is scaled to fit the window and centred, the
-// margin filled with the night-sky backdrop. Everything is canvas shapes:
-// a rain-slicked striped pitch in a bouncing crowd, marmots and penguins
-// with kit numbers, a pentagon ball, and a scoreboard that also carries
-// possession, shots, momentum and the weather. The title screen shows
-// the tournament bracket; a drawn final shows the shootout card.
+// Painter for the final: match state plus screen name go in, a framed
+// 1280x720 night scene comes out, letterboxed onto whatever window it
+// finds. Pure canvas work throughout — striped wet grass, a bouncing
+// crowd, numbered marmots and penguins, a pentagon-marked ball, and a
+// scoreboard carrying possession, attempts, momentum, weather and the
+// live ticker. Titles show the road to the final; level scores swap
+// the trophy panel for the shootout card until somebody blinks.
 import { BALL_R, BRACKET, CROWD_COLOURS, FIELD, FONT, GOAL, PALETTE, PITCH, PLAYER_R, TEAM, WEATHER } from './config.js';
 
 export const SCREEN_TITLE = 'title';
@@ -34,7 +34,7 @@ export function createRenderer(canvas) {
   crowdBand(14, 118, 96, 618);
   crowdBand(FIELD.width - 96, 118, FIELD.width - 14, 618);
 
-  // Rain streaks: fixed drops recycled by time, so a frame allocates nothing.
+  // Rain is a fixed cast of streaks recycled by the clock, never reallocated.
   const drops = [];
   for (let i = 0; i < WEATHER.drops; i += 1) {
     drops.push({ x: rnd() * FIELD.width, y: rnd() * FIELD.height, v: 520 + rnd() * 380, l: 10 + rnd() * 14 });
@@ -74,17 +74,19 @@ export function createRenderer(canvas) {
     context.fillStyle = PALETTE.standDark;
     context.fillRect(0, 108, FIELD.width, 10);
     context.fillRect(0, 622, FIELD.width, 10);
-    const amp = excited ? 5 : 2;
-    const speed = excited ? 9 : 4;
+    const amp = excited ? 5.5 : 2;
+    const speed = excited ? 9.5 : 4;
     for (const dot of crowd) {
       context.fillStyle = dot.c;
+      // A slow wave rolls along the stands on top of each fan's own bounce.
+      const wave = Math.sin(dot.x * 0.012 - time * (excited ? 3.2 : 1.1)) * (excited ? 3.4 : 1.2);
       context.beginPath();
-      context.arc(dot.x, dot.y + Math.sin(time * speed + dot.ph) * amp, 4.4, 0, Math.PI * 2);
+      context.arc(dot.x, dot.y + Math.sin(time * speed + dot.ph) * amp + wave, 4.4, 0, Math.PI * 2);
       context.fill();
     }
     context.fillStyle = '#1d2f55';
-    context.fillRect(PITCH.cx - 250, 2, 500, 30);
-    text('★ TINY CUP FINAL ★', PITCH.cx, 25, 24, PALETTE.banner, 'center', 800);
+    context.fillRect(PITCH.cx - 262, 2, 524, 30);
+    text('★ TINY CUP FINAL · PENALTY KINGS ★', PITCH.cx, 25, 23, PALETTE.banner, 'center', 800);
     for (let i = 0; i < 8; i += 1) {
       const x = 150 + i * 140;
       context.fillStyle = i % 2 === 0 ? PALETTE.mar : '#6cb8ff';
@@ -105,7 +107,8 @@ export function createRenderer(canvas) {
   }
 
   function drawPitch(state) {
-    const stripes = 12;
+    // Fourteen mowing bands catch the floodlights a touch more crisply.
+    const stripes = 14;
     const w = PITCH.width / stripes;
     for (let i = 0; i < stripes; i += 1) {
       context.fillStyle = i % 2 === 0 ? PALETTE.grassA : PALETTE.grassB;
@@ -386,7 +389,7 @@ export function createRenderer(canvas) {
     context.fill();
     text(state.phase === 'shootout' ? 'PENS' : `${minute}'`, PITCH.cx, 120, 19, '#26324a', 'center', 800);
 
-    // Weather chip, top right.
+    // Conditions card, parked in the top-right corner of the stands.
     context.fillStyle = 'rgba(13,21,38,0.82)';
     roundRect(FIELD.width - 212, 44, 194, 56, 10);
     context.fill();
@@ -395,7 +398,7 @@ export function createRenderer(canvas) {
 
     if (screen === SCREEN_PLAY) {
       const poss = possessionOf(state);
-      // Stats strip: possession, shots, momentum.
+      // Bottom strip: who holds the ball, who shoots, who is surging.
       context.fillStyle = 'rgba(13,21,38,0.82)';
       roundRect(PITCH.cx - 250, FIELD.height - 52, 500, 38, 10);
       context.fill();
@@ -408,7 +411,7 @@ export function createRenderer(canvas) {
       context.fillStyle = m >= 0 ? PALETTE.mar : PALETTE.sky;
       const mw = Math.abs(m) * 55;
       context.fillRect(m >= 0 ? PITCH.cx + 150 : PITCH.cx + 150 - mw, FIELD.height - 30, mw, 7);
-      // Stamina + sprint indicator, top left.
+      // Legs meter top left, flashing the sprint tag while Shift is held.
       context.fillStyle = 'rgba(13,21,38,0.7)';
       roundRect(18, 44, 176, 30, 8);
       context.fill();
@@ -424,6 +427,14 @@ export function createRenderer(canvas) {
       roundRect(PITCH.cx - 330, FIELD.height - 82, 660, 24, 8);
       context.fill();
       text('WASD move · Space pass · E through · hold X shoot · Shift sprint · Q switch · P pause', PITCH.cx, FIELD.height - 66, 14, 'rgba(242,246,255,0.92)', 'center', 600);
+      // Live ticker: latest call from the world, fading as its timer runs out.
+      if (state.commentary) {
+        const fresh = Math.min(1, Math.max(0.35, (state.commentaryTimer || 0) / 2));
+        context.fillStyle = `rgba(13,21,38,${0.55 + fresh * 0.3})`;
+        roundRect(PITCH.cx - 330, FIELD.height - 112, 660, 24, 8);
+        context.fill();
+        text(`🎙 ${state.commentary}`, PITCH.cx, FIELD.height - 96, 14, PALETTE.gold, 'center', 700);
+      }
     }
   }
 
@@ -456,7 +467,7 @@ export function createRenderer(canvas) {
     text('GOAL!', 0, 2, 88, PALETTE.gold, 'center', 900);
     const minute = Math.min(90, Math.floor(state.clock));
     const who = state.lastScorer === TEAM.MAR ? 'Marmots' : 'Penguins';
-    text(`${state.scorerName} scores for the ${who}!  ${minute}'`, 0, 40, 24, PALETTE.text, 'center', 700);
+    text(`${state.scorerName} finds the net for the ${who}!  ${minute}'`, 0, 40, 24, PALETTE.text, 'center', 700);
     text(`MAR ${state.score[0]} — ${state.score[1]} PEN`, 0, 66, 20, PALETTE.muted, 'center', 700);
     context.restore();
   }
@@ -524,7 +535,7 @@ export function createRenderer(canvas) {
   }
 
   function drawBracket(x, y, w) {
-    text('ROAD TO THE FINAL', x + w / 2, y, 13, PALETTE.muted, 'center', 800);
+    text('HOW THE MARMOTS GOT HERE', x + w / 2, y, 13, PALETTE.muted, 'center', 800);
     BRACKET.forEach((tie, i) => {
       const by = y + 12 + i * 34;
       const isFinal = i === BRACKET.length - 1;
@@ -564,7 +575,7 @@ export function createRenderer(canvas) {
     context.fillStyle = 'rgba(108,184,255,0.14)';
     roundRect(PITCH.cx - 300, 492, 600, 26, 8);
     context.fill();
-    text(`☔ ${WEATHER.label} · ${WEATHER.detail} · Level at full time? Penalties decide it.`, PITCH.cx, 510, 13, PALETTE.sky, 'center', 700);
+    text(`☔ ${WEATHER.label} · ${WEATHER.detail} · Deadlock at ninety? Spot kicks crown the kings.`, PITCH.cx, 510, 13, PALETTE.sky, 'center', 700);
     text('WASD move · Space pass · E through · hold X shoot · Shift sprint · Q switch', PITCH.cx, 540, 15, PALETTE.text, 'center', 600);
     if (Math.floor(time * 1.6) % 2 === 0) {
       text('Press Enter to kick off', PITCH.cx, 572, 24, PALETTE.accent, 'center', 800);
@@ -619,16 +630,16 @@ export function createRenderer(canvas) {
     text(`MAR ${state.score[0]} — ${state.score[1]} PEN`, PITCH.cx, 340, 42, PALETTE.gold, 'center', 900);
     let winner = state.score[0] > state.score[1] ? TEAM.MAR : state.score[1] > state.score[0] ? TEAM.PEN : TEAM.MAR;
     let verdict = state.score[0] > state.score[1]
-      ? 'The marmots lift the Tiny Cup!'
+      ? 'The marmots hoist the Tiny Cup into the rain!'
       : state.score[1] > state.score[0]
-        ? 'The penguins take the Tiny Cup home.'
-        : 'Honours even — the cup is shared.';
+        ? 'The penguins waddle off with the Tiny Cup.'
+        : 'Dead level — the little cup belongs to both.';
     if (so) {
       winner = so.winner === -1 ? TEAM.MAR : so.winner;
       const pens = [so.kicks[0].filter(Boolean).length, so.kicks[1].filter(Boolean).length];
       verdict = winner === TEAM.MAR
-        ? `Marmots win ${pens[0]}–${pens[1]} on penalties — Penalty Kings!`
-        : `Penguins win ${pens[1]}–${pens[0]} on penalties — Penalty Kings!`;
+        ? `Marmots take it ${pens[0]}–${pens[1]} from the spot — Penalty Kings!`
+        : `Penguins take it ${pens[1]}–${pens[0]} from the spot — Penalty Kings!`;
       drawShootoutCard(state, PITCH.cx, 414, true);
     }
     text(verdict, PITCH.cx, so ? 492 : 382, 21, PALETTE.text, 'center', 700);
@@ -645,7 +656,7 @@ export function createRenderer(canvas) {
     context.fillStyle = 'rgba(13,21,38,0.6)';
     context.fillRect(0, 0, FIELD.width, FIELD.height);
     text('PAUSED', PITCH.cx, PITCH.cy - 8, 54, PALETTE.text, 'center', 900);
-    text('Press P to play on', PITCH.cx, PITCH.cy + 36, 22, PALETTE.muted, 'center', 600);
+    text('Catch your breath — press P when the rain calls again', PITCH.cx, PITCH.cy + 36, 22, PALETTE.muted, 'center', 600);
   }
 
   function draw(state, screen, time) {

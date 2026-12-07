@@ -1,9 +1,9 @@
-// Boot and the one loop: input is read every frame, the match advances in
-// fixed 1/60 s steps (several in a slow frame, none in a fast one), and
-// the renderer paints what is there. The game moves between four screens:
-// title (with the bracket), play, paused and full time — and a drawn
-// final detours through the penalty shootout before full time. Match
-// events become sounds here, so the world itself stays silent.
+// Boot plus the single heartbeat loop: keys and pointer are sampled
+// each frame, the match ticks in fixed sixtieths (catching up after a
+// slow frame, idling through a fast one), and the painter draws the
+// result. Four screens share the stage — bracket title, live play,
+// pause, and full time — with level finals detouring through spot
+// kicks first. Events turn into sound here; the world stays mute.
 //
 // ?seed=N fixes the match's randomness. ?shot=start|play|end (with
 // &seed=N) stages that scene instead of running the loop, paints it twice
@@ -62,7 +62,7 @@ function runGame() {
     accumulator = 0;
     screen = SCREEN_PLAY;
     audio.whistle(false);
-    announce('Kick off in the rain. Marmots against penguins in the Tiny Cup final.');
+    announce('We are under way in the rain — marmots versus penguins for the Tiny Cup.');
   }
 
   function handleEvents(events) {
@@ -73,7 +73,7 @@ function runGame() {
     }
     if (events & EVENT_SHOOTOUT) {
       audio.shootout();
-      announce('Full time, scores level. The final goes to a penalty shootout.');
+      announce('Ninety minutes cannot split them — penalties will crown the kings.');
     }
     if (events & EVENT_KICK) audio.kick(world.state.kickPower);
     else if (events & EVENT_PASS) audio.pass();
@@ -86,7 +86,7 @@ function runGame() {
       const so = world.state.shootout;
       if (so) {
         const pens = [so.kicks[0].filter(Boolean).length, so.kicks[1].filter(Boolean).length];
-        announce(`Shootout over. Marmots ${pens[0]}, penguins ${pens[1]} on penalties.`);
+        announce(`The shootout settles it: marmots ${pens[0]}, penguins ${pens[1]} from the spot.`);
       } else {
         announce(`Full time. Marmots ${world.state.score[0]}, penguins ${world.state.score[1]}.`);
       }
