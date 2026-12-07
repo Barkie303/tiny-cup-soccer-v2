@@ -420,7 +420,10 @@ export function createRenderer(canvas) {
       if (state.sprintHeld && state.stamina > 0.02) {
         text('SPRINT', 158, 64, 10, PALETTE.gold, 'left', 800);
       }
-      text('WASD move · Space pass · E through · hold X shoot · Shift sprint · Q switch · P pause', PITCH.cx, FIELD.height - 60, 14, 'rgba(242,246,255,0.8)', 'center', 600);
+      context.fillStyle = 'rgba(13,21,38,0.82)';
+      roundRect(PITCH.cx - 330, FIELD.height - 82, 660, 24, 8);
+      context.fill();
+      text('WASD move · Space pass · E through · hold X shoot · Shift sprint · Q switch · P pause', PITCH.cx, FIELD.height - 66, 14, 'rgba(242,246,255,0.92)', 'center', 600);
     }
   }
 
@@ -659,7 +662,7 @@ export function createRenderer(canvas) {
     drawBall(state);
     drawRain(time);
     drawConfetti(state);
-    drawHud(state, screen);
+    if (screen === SCREEN_PLAY || screen === SCREEN_PAUSED) drawHud(state, screen);
     drawGoalBanner(state);
     if (state.phase === 'shootout') drawShootout(state, time);
     if (screen === SCREEN_TITLE) drawTitle(time);
