@@ -137,24 +137,33 @@ export function createWorld(random) {
     state.shootout = null;
   }
 
+  // Send the ball toward a point at a chosen pace, remembering who
+  // struck it and who is meant to collect it. The kicker turns to
+  // watch it go, and the strike registers on the power needle.
   function kickBall(tx, ty, speed, byPlayer, target) {
-    const dx = tx - ball.x;
-    const dy = ty - ball.y;
-    const d = Math.max(1, len(dx, dy));
-    ball.vx = (dx / d) * speed;
-    ball.vy = (dy / d) * speed;
+    const toX = tx - ball.x;
+    const toY = ty - ball.y;
+    const travel = Math.max(1, Math.hypot(toX, toY));
+    ball.vx = (toX / travel) * speed;
+    ball.vy = (toY / travel) * speed;
     ball.owner = null;
     ball.passTarget = target || null;
     ball.lastTouch = byPlayer.team;
-    byPlayer.face = Math.atan2(dy, dx);
+    byPlayer.face = Math.atan2(toY, toX);
     state.kickPower = clamp(speed / KICK.shootMax, 0, 1);
   }
 
+  // Where the carrier means to play it: held keys win, then the
+  // pointer, then simply wherever the nose already points.
   function aimOf(p, input) {
-    if (input && (input.dx !== 0 || input.dy !== 0)) return { x: input.dx, y: input.dy };
+    if (input && (input.dx !== 0 || input.dy !== 0)) {
+      return { x: input.dx, y: input.dy };
+    }
     if (input && input.mouseActive) {
-      const d = Math.max(1, len(input.mouseX - p.x, input.mouseY - p.y));
-      return { x: (input.mouseX - p.x) / d, y: (input.mouseY - p.y) / d };
+      const offX = input.mouseX - p.x;
+      const offY = input.mouseY - p.y;
+      const off = Math.max(1, Math.hypot(offX, offY));
+      return { x: offX / off, y: offY / off };
     }
     return { x: Math.cos(p.face), y: Math.sin(p.face) };
   }
@@ -222,21 +231,21 @@ export function createWorld(random) {
     return EVENT_KICK;
   }
 
+  // Steering with soft feet: ease toward the target pace instead of
+  // snapping to it, and only turn the head once the legs are moving.
   function moveToward(p, tx, ty, speed, dt) {
-    const dx = tx - p.x;
-    const dy = ty - p.y;
-    const d = len(dx, dy);
-    let wantX = 0;
-    let wantY = 0;
-    if (d > 4) {
-      const s = speed * clamp(d / 26, 0.25, 1);
-      wantX = (dx / d) * s;
-      wantY = (dy / d) * s;
-    }
-    const blend = clamp(dt * 10, 0, 1);
-    p.vx += (wantX - p.vx) * blend;
-    p.vy += (wantY - p.vy) * blend;
-    if (len(p.vx, p.vy) > 24) p.face = Math.atan2(p.vy, p.vx);
+    const gapX = tx - p.x;
+    const gapY = ty - p.y;
+    const gap = Math.hypot(gapX, gapY);
+    // Inside a boot's length of the mark, settle rather than orbit it.
+    const cruising = gap > 4 ? speed * clamp(gap / 26, 0.25, 1) : 0;
+    const goalVx = gap > 0.001 ? (gapX / gap) * cruising : 0;
+    const goalVy = gap > 0.001 ? (gapY / gap) * cruising : 0;
+    const settle = clamp(dt * 10, 0, 1);
+    p.vx = p.vx + (goalVx - p.vx) * settle;
+    p.vy = p.vy + (goalVy - p.vy) * settle;
+    const pace = Math.hypot(p.vx, p.vy);
+    if (pace > 24) p.face = Math.atan2(p.vy, p.vx);
   }
 
   /** Keeper brain: shadow the ball across the mouth, then rush a close carrier. */
@@ -522,31 +531,38 @@ export function createWorld(random) {
     return 0;
   }
 
+  // Shoulder-to-shoulder pressure builds for a beat, then one lunge
+  // decides it. A sprinting chaser lunges sooner and wins more often.
   function stepTackle(dt) {
-    if (ball.owner === null || ball.owner.role === 'GK') { state.tackleTimer = 0; return 0; }
     const carrier = ball.owner;
-    let presser = null;
-    for (const p of players) {
-      if (p.team === carrier.team || p.role === 'GK') continue;
-      if (dist(p, carrier) < PLAYER_R * 2 + 4 && p.tackleCd <= 0) { presser = p; break; }
+    if (carrier === null || carrier.role === 'GK') {
+      state.tackleTimer = 0;
+      return 0;
     }
-    if (presser === null) { state.tackleTimer = 0; return 0; }
+    const reach = PLAYER_R * 2 + 4;
+    const presser = players.find((p) => p.team !== carrier.team
+      && p.role !== 'GK' && p.tackleCd <= 0 && dist(p, carrier) < reach) || null;
+    if (presser === null) {
+      state.tackleTimer = 0;
+      return 0;
+    }
     state.tackleTimer += dt;
-    const sprinting = presser === state.controlled && state.sprintHeld;
-    if (state.tackleTimer < (sprinting ? 0.18 : 0.3)) return 0;
+    const lunging = presser === state.controlled && state.sprintHeld;
+    const windUp = lunging ? 0.18 : 0.3;
+    if (state.tackleTimer < windUp) return 0;
     state.tackleTimer = 0;
     presser.tackleCd = 0.7;
-    if (random() < (sprinting ? 0.62 : 0.45)) {
-      ball.owner = presser;
-      ball.passTarget = null;
-      ball.lastTouch = presser.team;
-      state.pickupLock = carrier;
-      state.pickupLockTimer = 0.45;
-      state.charge = 0;
-      if (presser.team === TEAM.MAR) state.controlled = presser;
-      return EVENT_TACKLE;
-    }
-    return 0;
+    const won = random() < (lunging ? 0.62 : 0.45);
+    if (!won) return 0;
+    ball.owner = presser;
+    ball.passTarget = null;
+    ball.lastTouch = presser.team;
+    // The beaten carrier needs a heartbeat before snatching it back.
+    state.pickupLock = carrier;
+    state.pickupLockTimer = 0.45;
+    state.charge = 0;
+    if (presser.team === TEAM.MAR) state.controlled = presser;
+    return EVENT_TACKLE;
   }
 
   function pickControlled(input) {
@@ -608,31 +624,34 @@ export function createWorld(random) {
     return events;
   }
 
+  // Advance every body one tick, keep everyone inside the white
+  // lines, then nudge overlapping shoulders apart so the pack reads
+  // as ten animals rather than one blob. The ball keeps a short
+  // ribbon of recent spots for its motion smear.
   function integrate(dt) {
     for (const p of players) {
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.x = clamp(p.x, PITCH.left - 6, PITCH.right + 6);
-      p.y = clamp(p.y, PITCH.top + 8, PITCH.bottom - 8);
-      if (p.tackleCd > 0) p.tackleCd -= dt;
+      p.x = clamp(p.x + p.vx * dt, PITCH.left - 6, PITCH.right + 6);
+      p.y = clamp(p.y + p.vy * dt, PITCH.top + 8, PITCH.bottom - 8);
+      if (p.tackleCd > 0) p.tackleCd = Math.max(0, p.tackleCd - dt);
     }
+    const shoulderRoom = PLAYER_R * 2 - 5;
     for (let i = 0; i < players.length; i += 1) {
       for (let j = i + 1; j < players.length; j += 1) {
-        const a = players[i];
-        const b = players[j];
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const d = len(dx, dy);
-        const min = PLAYER_R * 2 - 5;
-        if (d > 0.01 && d < min) {
-          const push = ((min - d) / d) * 0.5;
-          a.x -= dx * push; a.y -= dy * push;
-          b.x += dx * push; b.y += dy * push;
-        }
+        const first = players[i];
+        const second = players[j];
+        const apartX = second.x - first.x;
+        const apartY = second.y - first.y;
+        const apart = Math.hypot(apartX, apartY);
+        if (apart <= 0.01 || apart >= shoulderRoom) continue;
+        const share = ((shoulderRoom - apart) / apart) * 0.5;
+        first.x -= apartX * share;
+        first.y -= apartY * share;
+        second.x += apartX * share;
+        second.y += apartY * share;
       }
     }
     ball.trail.push({ x: ball.x, y: ball.y });
-    if (ball.trail.length > 14) ball.trail.shift();
+    while (ball.trail.length > 14) ball.trail.shift();
   }
 
   /** Level at the whistle: five kicks each decide who lifts the cup. */

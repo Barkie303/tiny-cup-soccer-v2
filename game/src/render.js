@@ -149,40 +149,52 @@ export function createRenderer(canvas) {
     }
   }
 
+  // Penalty-area furniture, mirrored by side: the big box, the
+  // six-yard box, the spot, and the arc that keeps everyone honest.
   function drawBox(leftSide) {
-    const dir = leftSide ? 1 : -1;
-    const x0 = leftSide ? PITCH.left : PITCH.right;
-    context.strokeRect(Math.min(x0, x0 + dir * 152), PITCH.cy - 152, 152, 304);
-    context.strokeRect(Math.min(x0, x0 + dir * 62), PITCH.cy - 84, 62, 168);
-    const spotX = x0 + dir * 104;
+    const inward = leftSide ? 1 : -1;
+    const goalLineX = leftSide ? PITCH.left : PITCH.right;
+    const bigLeft = Math.min(goalLineX, goalLineX + inward * 152);
+    const smallLeft = Math.min(goalLineX, goalLineX + inward * 62);
+    context.strokeRect(bigLeft, PITCH.cy - 152, 152, 304);
+    context.strokeRect(smallLeft, PITCH.cy - 84, 62, 168);
+    const spotX = goalLineX + inward * 104;
     context.fillStyle = PALETTE.line;
     context.beginPath();
     context.arc(spotX, PITCH.cy, 4, 0, Math.PI * 2);
     context.fill();
+    const arcStart = leftSide ? -0.93 : Math.PI - 0.93;
     context.beginPath();
-    const a0 = leftSide ? -0.93 : Math.PI - 0.93;
-    context.arc(spotX, PITCH.cy, 66, a0, a0 + 1.86);
+    context.arc(spotX, PITCH.cy, 66, arcStart, arcStart + 1.86);
     context.stroke();
   }
 
+  // A netted pocket behind each goal line: pale mesh, bright frame,
+  // and round posts sitting exactly on the line itself.
   function drawGoal(leftSide) {
-    const x0 = leftSide ? PITCH.left - GOAL.depth : PITCH.right;
-    const x1 = x0 + GOAL.depth;
+    const backX = leftSide ? PITCH.left - GOAL.depth : PITCH.right;
+    const frontX = backX + GOAL.depth;
     context.fillStyle = 'rgba(244,248,255,0.10)';
-    context.fillRect(x0, MOUTH_TOP, GOAL.depth, GOAL.mouth);
+    context.fillRect(backX, MOUTH_TOP, GOAL.depth, GOAL.mouth);
     context.strokeStyle = 'rgba(244,248,255,0.45)';
     context.lineWidth = 1;
-    for (let x = x0 + 7; x < x1; x += 7) line(x, MOUTH_TOP, x, MOUTH_BOT);
-    for (let y = MOUTH_TOP + 7; y < MOUTH_BOT; y += 7) line(x0, y, x1, y);
+    for (let meshX = backX + 7; meshX < frontX; meshX += 7) {
+      line(meshX, MOUTH_TOP, meshX, MOUTH_BOT);
+    }
+    for (let meshY = MOUTH_TOP + 7; meshY < MOUTH_BOT; meshY += 7) {
+      line(backX, meshY, frontX, meshY);
+    }
     context.strokeStyle = '#ffffff';
     context.lineWidth = 4;
-    line(x0, MOUTH_TOP, x1, MOUTH_TOP);
-    line(x0, MOUTH_BOT, x1, MOUTH_BOT);
-    line(leftSide ? x0 : x1, MOUTH_TOP, leftSide ? x0 : x1, MOUTH_BOT);
-    for (const py of [MOUTH_TOP, MOUTH_BOT]) {
+    line(backX, MOUTH_TOP, frontX, MOUTH_TOP);
+    line(backX, MOUTH_BOT, frontX, MOUTH_BOT);
+    const rearX = leftSide ? backX : frontX;
+    line(rearX, MOUTH_TOP, rearX, MOUTH_BOT);
+    const postX = leftSide ? PITCH.left : PITCH.right;
+    for (const postY of [MOUTH_TOP, MOUTH_BOT]) {
       context.fillStyle = '#ffffff';
       context.beginPath();
-      context.arc(leftSide ? PITCH.left : PITCH.right, py, GOAL.post, 0, Math.PI * 2);
+      context.arc(postX, postY, GOAL.post, 0, Math.PI * 2);
       context.fill();
       context.strokeStyle = '#26324a';
       context.lineWidth = 1.5;
@@ -190,39 +202,50 @@ export function createRenderer(canvas) {
     }
   }
 
+  // Weather on the lens: every streak falls at its own pace,
+  // leaning with the wind, and wraps from the bottom back to the
+  // top so the downpour never thins out.
   function drawRain(time) {
     context.strokeStyle = PALETTE.rain;
     context.lineWidth = 1.6;
     context.beginPath();
     for (const drop of drops) {
-      const y = ((drop.y + time * drop.v) % FIELD.height + FIELD.height) % FIELD.height;
-      const x = drop.x + y * 0.08;
-      context.moveTo(x, y);
-      context.lineTo(x - 3, y + drop.l);
+      const fallen = ((drop.y + time * drop.v) % FIELD.height + FIELD.height) % FIELD.height;
+      const driftX = drop.x + fallen * 0.08;
+      context.moveTo(driftX, fallen);
+      context.lineTo(driftX - 3, fallen + drop.l);
     }
     context.stroke();
   }
 
+  // Boot-splash rings: wide, flat ellipses that fade as they grow,
+  // drawn at each ring's own remaining strength.
   function drawSplashes(state) {
     context.strokeStyle = 'rgba(190,220,255,0.6)';
     context.lineWidth = 1.4;
-    for (const s of state.splashes) {
-      context.globalAlpha = Math.max(0, s.life / 0.35) * 0.7;
+    for (const ring of state.splashes) {
+      context.globalAlpha = Math.max(0, ring.life / 0.35) * 0.7;
       context.beginPath();
-      context.ellipse(s.x, s.y, s.r, s.r * 0.35, 0, 0, Math.PI * 2);
+      context.ellipse(ring.x, ring.y, ring.r, ring.r * 0.35, 0, 0, Math.PI * 2);
       context.stroke();
     }
     context.globalAlpha = 1;
   }
 
+  // The ball: a fading ribbon of where it has been, a soft shadow
+  // on the wet grass, then the white sphere with its spinning
+  // five-point patch so pace reads at a glance.
   function drawBall(state) {
     const ball = state.ball;
-    ball.trail.forEach((t, i) => {
-      context.fillStyle = `rgba(255,255,255,${(i / ball.trail.length) * 0.16})`;
+    const ribbon = ball.trail;
+    for (let i = 0; i < ribbon.length; i += 1) {
+      const ghost = ribbon[i];
+      const fade = ribbon.length > 0 ? (i / ribbon.length) * 0.16 : 0;
+      context.fillStyle = `rgba(255,255,255,${fade})`;
       context.beginPath();
-      context.arc(t.x, t.y, BALL_R * 0.7, 0, Math.PI * 2);
+      context.arc(ghost.x, ghost.y, BALL_R * 0.7, 0, Math.PI * 2);
       context.fill();
-    });
+    }
     context.fillStyle = 'rgba(0,0,0,0.25)';
     context.beginPath();
     context.ellipse(ball.x, ball.y + BALL_R * 0.75, BALL_R * 0.9, BALL_R * 0.38, 0, 0, Math.PI * 2);
@@ -236,11 +259,12 @@ export function createRenderer(canvas) {
     context.stroke();
     context.fillStyle = PALETTE.ballMark;
     context.beginPath();
-    for (let i = 0; i < 5; i += 1) {
-      const a = ball.spin + (i / 5) * Math.PI * 2;
-      const px = ball.x + Math.cos(a) * BALL_R * 0.42;
-      const py = ball.y + Math.sin(a) * BALL_R * 0.42;
-      if (i === 0) context.moveTo(px, py); else context.lineTo(px, py);
+    for (let corner = 0; corner < 5; corner += 1) {
+      const angle = ball.spin + (corner / 5) * Math.PI * 2;
+      const patchX = ball.x + Math.cos(angle) * BALL_R * 0.42;
+      const patchY = ball.y + Math.sin(angle) * BALL_R * 0.42;
+      if (corner === 0) context.moveTo(patchX, patchY);
+      else context.lineTo(patchX, patchY);
     }
     context.closePath();
     context.fill();
